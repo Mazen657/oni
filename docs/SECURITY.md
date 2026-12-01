@@ -1,0 +1,11 @@
+# Security & privacy model
+- **Authorization outside the LLM** (`oni/authz.py`): models/skills can only *request* actions; policy decides; scope = server folders, device folders, allowed apps, allowed domains; unknown actions are critical (denied).
+- **Defense in depth**: the server policy *and* the device config must each allow an app/domain/folder; the device re-checks page host == requested domain, expiry, and its local halt flag.
+- **Credentials**: admin token from env (≥16 chars, constant-time compare); per-device tokens stored hashed, expire (90 d), rotate, revoke (live sockets closed); pairing codes are single-use, 10 min. Mobile token in Keychain/Keystore; desktop token in Windows Credential Manager. No API key is ever in a client. No default credentials.
+- **Privacy**: passive observation off by default, stores only `app, category, redacted title, domain, times`; any other field (keystrokes, clipboard, screenshot…) is rejected; retention purge; exclusions applied retroactively. Teach Mode: explicit, visible indicator, time-limited, **no key logging** (field values captured at focus-leave), password/secret fields never captured (device + server), events/screenshots **encrypted at rest** (Fernet), inspectable and deletable.
+- **Prompt injection**: external content is wrapped by `security.quote_untrusted` and has no path into authorization; tests prove injected text cannot grant permissions.
+- **Execution safety**: all steps need verification rules; bounded loops/retries/steps; denials never retried; no silent overwrite; sensitive values only as runtime inputs and never persisted; running executions are *interrupted*, not replayed, after restart; idempotency keys.
+- **Emergency**: stop-all (API, WS, tray, global hotkey) cancels executions, signals devices and pauses autonomy; works without any model.
+- **Audit**: append-only (DB triggers); every authorization decision and agent action is logged with correlation ids.
+- **Network**: bind to localhost; reach remotely via WireGuard; rate limiting; HTTPS/WSS if proxied.
+- Known limits: single shared admin token for CLI/admin REST; SQLite file is not encrypted (encrypt the disk); Playwright/UIA automation cannot defeat OS security boundaries by design.

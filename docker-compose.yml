@@ -1,0 +1,21 @@
+services:
+  oni:
+    build: .
+    restart: unless-stopped
+    environment:
+      ONI_API_TOKEN: ${ONI_API_TOKEN:?run "python -m oni.cli token" and put it in .env}
+      ONI_OLLAMA_URL: http://ollama:11434
+      ONI_LOCAL_MODEL: ${ONI_LOCAL_MODEL:-llama3.2:1b}
+      ONI_CLOUD_ENABLED: ${ONI_CLOUD_ENABLED:-false}
+      ONI_CLOUD_PROVIDER: ${ONI_CLOUD_PROVIDER:-}
+      ONI_CLOUD_API_KEY: ${ONI_CLOUD_API_KEY:-}
+      ONI_CLOUD_MODEL: ${ONI_CLOUD_MODEL:-}
+    volumes: ["oni-data:/data"]
+    ports: ["127.0.0.1:8000:8000"]      # reach it remotely only through WireGuard (see docs/SETUP.md)
+    depends_on: [ollama]
+  ollama:
+    image: ollama/ollama
+    restart: unless-stopped
+    volumes: ["ollama:/root/.ollama"]
+    deploy: {resources: {limits: {memory: 4g}}}   # keeps an 8 GB host responsive
+volumes: {oni-data: {}, ollama: {}}

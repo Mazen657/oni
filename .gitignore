@@ -1,0 +1,6 @@
+__pycache__/
+*.db
+.env
+workspace/
+.oni_local_token
+.env.local
