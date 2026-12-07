@@ -1,0 +1,71 @@
+# Operating system and editor
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage/
+htmlcov/
+build/
+dist/
+.venv/
+.venv-*/
+venv/
+env/
+
+# Local configuration, secrets, and user data
+.env
+.env.*
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.key
+*.pem
+*.p12
+*.pfx
+*.token
+.oni_local_token
+workspace/
+artifacts/
+recordings/
+logs/
+*.log
+test-results/
+test-homes/
+
+# Flutter and Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+mobile/build/
+apps/*/build/
+packages/*/build/
+
+# Packaging outputs
+packaging/Output/
+packaging/output/
+*.msi
+*.msix
+*.msixbundle
+*.appx
+*.appxbundle
+*.nupkg
+*.snupkg
+
+# Release evidence copied into a local checkout
+release-evidence/
+verified-artifacts/

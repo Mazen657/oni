@@ -1,0 +1,233 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ONI</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#0B0B0F;--card:#14141C;--cy:#00E5FF;--vi:#4B1FA8;--tx:#E8E8F0;--mu:#9a9ab0;--bad:#ff5252;--ok:#3ddc97;--warn:#ffc107}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid #222}header b{letter-spacing:6px;font-size:18px}
+.dot{width:10px;height:10px;border-radius:50%;background:#777;display:inline-block}.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
+nav{display:flex;gap:4px;padding:8px 16px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:8px;color:var(--mu);cursor:pointer;text-decoration:none}nav a.on{background:var(--vi);color:#fff}
+main{padding:16px 24px;max-width:980px}.card{background:var(--card);border-radius:14px;padding:16px;margin:12px 0}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+h2{margin:6px 0 10px}h3{margin:0 0 8px;color:var(--cy)}button{background:var(--cy);color:#000;border:0;border-radius:8px;padding:7px 14px;font-weight:600;cursor:pointer}button.sec{background:#2a2a38;color:var(--tx)}button.dng{background:var(--bad)}button:disabled{opacity:.5}
+input,select{background:#0d0d14;border:1px solid #333;color:var(--tx);border-radius:8px;padding:7px 10px;min-width:220px}label{display:block;color:var(--mu);margin:8px 0 2px}.mu{color:var(--mu)}.bad{color:var(--bad)}.ok{color:var(--ok)}.warn{color:var(--warn)}
+table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid #222;text-align:left;vertical-align:top}.tag{background:#222;border-radius:6px;padding:2px 8px;margin:2px;display:inline-block}.tag button{padding:0 6px;margin-left:4px;background:none;color:var(--bad)}
+pre{background:#0d0d14;padding:10px;border-radius:8px;max-height:320px;overflow:auto;font-size:12px}.steps{display:flex;gap:6px;margin-bottom:12px}.steps span{flex:1;height:4px;background:#2a2a38;border-radius:4px}.steps span.on{background:var(--cy)}
+.chatgrid{display:grid;grid-template-columns:250px minmax(0,1fr);gap:14px;align-items:start}.convs{max-height:66vh;overflow:auto}.conv{padding:8px;border-radius:8px;cursor:pointer;border:1px solid #222;margin:6px 0}.conv:hover{border-color:var(--cy)}.conv.on{border-color:var(--cy);background:#1a1a26}
+.thread{display:flex;flex-direction:column;gap:10px;min-height:380px;max-height:60vh;overflow:auto;padding:4px}.bubble{max-width:86%;padding:9px 12px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}.bubble.user{align-self:flex-end;background:var(--vi)}.bubble.assistant{align-self:flex-start;background:#1d1d28}.bubble .meta{font-size:11px;color:var(--mu);margin-top:6px}
+.composer{display:flex;gap:8px;align-items:flex-end;margin-top:10px}.composer textarea{flex:1;min-width:0;background:#0d0d14;border:1px solid #333;color:var(--tx);border-radius:8px;padding:8px 10px;font:inherit;resize:vertical}
+textarea{background:#0d0d14;border:1px solid #333;color:var(--tx);border-radius:8px;padding:8px 10px;font:inherit;width:100%;resize:vertical}
+.goal{border:1px solid #222;border-left:3px solid var(--cy);border-radius:10px;padding:10px;margin:8px 0}.goal.failed{border-left-color:var(--bad)}.goal.completed{border-left-color:var(--ok)}.badge{display:inline-block;border-radius:999px;padding:1px 8px;background:#222;font-size:12px;color:var(--mu)}
+.progress{height:6px;background:#222;border-radius:6px;overflow:hidden;margin:8px 0}.progress i{display:block;height:100%;background:var(--cy)}.plan{list-style:none;padding:0;margin:8px 0}.plan li{padding:5px 0;border-bottom:1px solid #222}.plan li:last-child{border:0}
+@media(max-width:760px){.chatgrid{grid-template-columns:1fr}.convs{max-height:180px}}
+</style></head><body>
+<header><b>ONI</b><span id="hdot" class="dot"></span><span id="hstat" class="mu">starting…</span></header>
+<nav id="nav"></nav><main id="main"></main>
+<script>
+const $=(s,e=document)=>e.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const HP=new URLSearchParams(location.hash.slice(1)), BT=HP.get('t')||'', BP=HP.get('page')||'';
+async function boot(){ if(BT){ try{const r=await fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:BT})}); if(!r.ok) throw new Error('control authentication failed')}catch(e){$('#hstat').textContent=e.message;return}
+ history.replaceState(null,'',location.pathname+(BP?'#'+BP:'')) } await refresh(); route() }
+async function api(p,o={}){const r=await fetch('/api/'+p,{method:o.method||'GET',headers:{'X-ONI-Request':'1','Content-Type':'application/json'},body:o.body?JSON.stringify(o.body):undefined});
+ const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}; if(!r.ok) throw new Error((j&&(j.detail||(j.error&&j.error.message)))||t||r.status); return j}
+const be=(p,o)=>api('backend/'+p,o);
+let S=null, page='', wiz=0, toast='';
+let CHAT={id:null,msgs:[],convs:[],busy:false}, GOALS={items:[],sel:null,timer:null,sig:'',dsig:'',devices:[]}, ACT={timer:null,sig:''};
+const PAGES=[['dashboard','Dashboard'],['chat','Chat'],['goals','Goals'],['activity','Activity'],['integrations','Integrations'],['permissions','Permissions'],['notifications','Notifications'],['diagnostics','Diagnostics'],['settings','Settings']];
+function nav(){ $('#nav').innerHTML=S&&S.setup_complete?PAGES.map(([k,v])=>`<a href="#${k}" class="${page==k?'on':''}">${v}</a>`).join(''):'' }
+function dot(s){return s=='running'?'ok':s=='failed'?'bad':'warn'}
+async function refresh(){ try{S=await api('state')}catch(e){$('#hstat').textContent='control connection lost';return}
+ const st=S.status.services,all=Object.values(st).every(x=>x.state=='running'); $('#hdot').className='dot '+(all?'ok':Object.values(st).some(x=>x.state=='failed')?'bad':'warn');
+ $('#hstat').textContent=S.setup_complete?(all?'All services running':'Backend: '+st.backend.state+' · Agent: '+st.agent.state):'Setup'; nav() }
+function clearTimers(){ if(GOALS.timer){clearInterval(GOALS.timer);GOALS.timer=null} if(ACT.timer){clearInterval(ACT.timer);ACT.timer=null} }
+function route(){ page=location.hash.slice(1)||(S&&S.setup_complete?'dashboard':'setup'); clearTimers(); render() }
+window.addEventListener('hashchange',route);
+async function render(){ if(!S) await refresh(); if(!S.setup_complete){return wizard()} const f={dashboard,chat,goals,activity,integrations,permissions,notifications,diagnostics,settings}[page]||dashboard; nav(); f() }
+function msg(m,cls='mu'){return `<p class="${cls}">${esc(m)}</p>`}
+// ---------- dashboard
+async function dashboard(){ await refresh(); const st=S.status, sv=st.services;
+ $('#main').innerHTML=`<h2>Dashboard</h2><div class="card"><h3>Services</h3><table>${Object.entries(sv).map(([n,s])=>`<tr><td><span class="dot ${dot(s.state)}"></span> <b>${n}</b></td><td>${s.state}${s.pid?' · pid '+s.pid:''}${s.restarts?' · restarts '+s.restarts:''}</td><td>${s.error?`<span class="bad">${esc(s.error)}</span><br><span class="mu">${esc(s.hint||'')}</span>`:''}</td></tr>`).join('')}
+ <tr><td><span class="dot ${st.agent_connected?'ok':'warn'}"></span> <b>desktop agent connection</b></td><td colspan=2>${st.agent_connected?'connected':'not connected'}</td></tr></table>
+ <div class="row" style="margin-top:10px"><button data-a="start">Start all</button><button class="sec" data-a="restart">Restart all</button><button class="dng" data-a="stop">Stop all</button></div></div>
+ <div class="card"><h3>AI providers</h3>${(st.providers||[]).length?st.providers.map(p=>`<div><span class="dot ok"></span> ${esc(p.kind)} · model <b>${esc(p.model||'default')}</b>${p.key_set?' · key stored securely':''}</div>`).join(''):msg('No AI provider configured. ONI still works (tasks, planning, automation); add one in Integrations to enable chat and goals.')}
+ ${st.cloud_enabled?msg('Cloud use is ON (sensitive content still stays local).'):msg('Cloud use is OFF: everything stays on this PC.')}</div>
+ <div class="card"><h3>Integrations</h3>Email accounts: <b>${st.mail_accounts??0}</b></div>
+ ${(st.problems||[]).length?`<div class="card"><h3>Problems</h3>${st.problems.map(p=>`<p class="bad">${esc(p.message||p)}<br><span class="mu">${esc(p.fix||'')}</span></p>`).join('')}</div>`:''}`;
+ document.querySelectorAll('[data-a]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('service/'+b.dataset.a+'/all',{method:'POST'})}catch(e){alert(e.message)}dashboard()}) }
+setInterval(()=>{ if(S&&S.setup_complete&&page=='dashboard') dashboard(); else refresh() },4000);
+// ---------- providers / integrations
+async function providerCards(onSaved){ const pv=await be('integrations/providers'), K=pv.kinds, saved=Object.fromEntries(pv.items.map(i=>[i.kind,i]));
+ let ol={running:false,installed:false,models:[]}; try{ol=await api('ollama')}catch(e){}
+ const box=document.createElement('div');
+ for(const [k,v] of Object.entries(K)){ const s=saved[k], c=document.createElement('div'); c.className='card'; c.dataset.kind=k;
+  c.innerHTML=`<h3>${esc(v.label)} ${s?'<span class="ok">✓ connected</span>':'<span class="mu">optional</span>'}</h3><p class="mu">${esc(v.requirement)}</p>`+
+  (k=='ollama'?(ol.running?`<p class="ok">Ollama is running at ${esc(ol.url)} with ${ol.models.length} model(s).</p>`:ol.installed?msg('Ollama is installed but not running. Start it, then press Detect.','warn'):msg('Ollama is not installed. It is optional — install it from ollama.com for private on-device AI, or skip.','warn')):'')+
+  `<div class="row"><input class="url" placeholder="URL" value="${esc(s?.url||v.default_url)}" style="min-width:300px">${v.needs_key||k=='openai-compat'?`<input class="key" type="password" placeholder="${v.needs_key?'API key':'API key (if required)'}${s?.key_set?' — stored, leave blank to keep':''}">`:''}<button class="test sec">Test &amp; list models</button></div>
+   <div class="row" style="margin-top:8px"><select class="model"><option value="">${s?.model?esc(s.model):'— test first —'}</option></select><button class="save">${s?'Update':'Save'}</button>${s?'<button class="rm dng">Remove</button>':''}<span class="res mu"></span></div>`;
+  const r=$('.res',c), sel=$('.model',c);
+  if(k=='ollama'&&ol.models.length){sel.innerHTML=ol.models.map(m=>`<option ${s?.model==m?'selected':''}>${esc(m)}</option>`).join('')}
+  $('.test',c).onclick=async()=>{r.className='res mu';r.textContent='testing…';try{const j=await be('integrations/providers/test',{method:'POST',body:{kind:k,key:$('.key',c)?.value||null,url:$('.url',c).value}});
+    if(j.ok){sel.innerHTML=j.models.map(m=>`<option ${s?.model==m?'selected':''}>${esc(m)}</option>`).join('');r.className='res ok';r.textContent=`connected · ${j.models.length} models`}else{r.className='res bad';r.textContent=j.error}}catch(e){r.className='res bad';r.textContent=e.message}};
+  $('.save',c).onclick=async()=>{try{await be('integrations/providers',{method:'POST',body:{kind:k,key:$('.key',c)?.value||null,url:$('.url',c).value,model:sel.value||s?.model||null,cloud_enabled:k!='ollama'&&k!='openai-compat'?true:undefined}});onSaved()}catch(e){r.className='res bad';r.textContent=e.message}};
+  const rm=$('.rm',c); if(rm) rm.onclick=async()=>{await be('integrations/providers/'+k,{method:'DELETE'});onSaved()};
+  box.appendChild(c)}
+ return box }
+async function integrations(){ $('#main').innerHTML='<h2>Integrations</h2><div id="pv"></div><h2>Email</h2><div id="mail"></div>'; const draw=async()=>{ $('#pv').replaceChildren(await providerCards(draw)); mailPanel($('#mail'))}; try{await draw()}catch(e){$('#main').innerHTML+=msg(e.message,'bad')} }
+async function mailPanel(el){ const m=await be('integrations/mail');
+ el.innerHTML=`<div class="card"><h3>Accounts</h3>${m.accounts.map(a=>`<div>${esc(a.name)} · ${esc(a.username)} · ${esc(a.host)} ${a.last_error?`<span class="bad">${esc(a.last_error)}</span>`:'<span class="ok">ok</span>'} <button class="sec t" data-n="${esc(a.name)}">Test</button> <button class="dng d" data-n="${esc(a.name)}">Remove</button></div>`).join('')||msg('No email accounts. Email is optional.')}
+ <h3 style="margin-top:14px">Add IMAP account</h3><p class="mu">Gmail/Outlook accept an app password over IMAP (OAuth sign-in is available through the API and needs your own Google/Microsoft OAuth client).</p>
+ <div class="row"><input id="mn" placeholder="name (e.g. work)"><select id="mk"><option value="imap">Generic IMAP</option><option value="gmail">Gmail (IMAP)</option><option value="outlook">Outlook (IMAP)</option></select><input id="mh" placeholder="IMAP host (generic only)"></div>
+ <div class="row"><input id="mu" placeholder="username / address"><input id="mp" type="password" placeholder="password / app password"><button id="ma">Add &amp; test</button></div><p id="mr"></p></div>`;
+ el.querySelectorAll('.t').forEach(b=>b.onclick=async()=>{const j=await be('integrations/mail/'+b.dataset.n+'/test',{method:'POST'});alert(j.ok?'Connected ('+j.messages+' messages)':'Failed: '+j.error)});
+ el.querySelectorAll('.d').forEach(b=>b.onclick=async()=>{await be('integrations/mail/'+b.dataset.n,{method:'DELETE'});mailPanel(el)});
+ $('#ma',el).onclick=async()=>{const r=$('#mr',el);try{const k=$('#mk',el).value;await be('integrations/mail',{method:'POST',body:{name:$('#mn',el).value,kind:k,username:$('#mu',el).value,password:$('#mp',el).value,host:k=='imap'?$('#mh',el).value:null}});
+   const t=await be('integrations/mail/'+$('#mn',el).value+'/test',{method:'POST'});r.className=t.ok?'ok':'bad';r.textContent=t.ok?'Connected.':'Saved, but the connection test failed: '+t.error;if(t.ok)mailPanel(el)}catch(e){r.className='bad';r.textContent=e.message}} }
+// ---------- permissions
+function chips(list,kind){return list.map((v,i)=>`<span class="tag">${esc(v)}<button data-k="${kind}" data-i="${i}">✕</button></span>`).join('')||'<span class="mu">none granted</span>'}
+async function permissions(embed,p0){ const p=p0||await api('permissions'); const host=embed||$('#main');
+ host.innerHTML=`${embed?'':'<h2>Permissions</h2>'}<p class="mu">ONI can only touch what you list here. Nothing is allowed by default, and system folders / whole drives are refused.</p>
+ ${[['apps','Applications ONI may open and control','app','e.g. notepad, excel'],['domains','Websites ONI may use in the automated browser','domain','e.g. example.com'],['folders','Folders ONI may read and write','folder','full path, e.g. C:\\Users\\you\\Projects\\my-app'],['commands','Programs ONI may run (no shell)','command','e.g. git, python, npm']].map(([k,t,kind,ph])=>
+ `<div class="card"><h3>${t}</h3><div>${chips(p[k],k)}</div><div class="row" style="margin-top:8px"><input data-in="${k}" placeholder="${ph}" style="min-width:340px"><button class="add" data-k="${k}" data-kind="${kind}">Grant</button>${k=='folders'?'<button class="sec pick">Browse…</button>':''}</div>${k=='commands'?'<p class="warn">Allowing programs lets ONI run code in your folders. Risky or unknown commands still ask for your approval each time; dangerous ones are always refused.</p>':''}</div>`).join('')}
+ <div class="card"><label><input type="checkbox" id="auto" ${p.auto_approve_reversible?'checked':''} style="min-width:0"> Let ONI perform reversible actions (file writes, clicks) without asking each time</label><p class="mu">Off by default. High-risk actions always need your approval.</p></div><div class="row"><button id="psave">Apply permissions</button><span id="pres"></span></div>`;
+ host.querySelectorAll('.add').forEach(b=>b.onclick=async()=>{const inp=host.querySelector(`[data-in=${b.dataset.k}]`);const v=await api('permissions/validate',{method:'POST',body:{kind:b.dataset.kind,value:inp.value}});if(!v.ok){alert(v.error);return}
+  if(!p[b.dataset.k].includes(v.value))p[b.dataset.k].push(v.value);permsRedraw(host,p,embed)});
+ host.querySelectorAll('.tag button').forEach(b=>b.onclick=()=>{p[b.dataset.k].splice(+b.dataset.i,1);permsRedraw(host,p,embed)});
+ const pk=$('.pick',host); if(pk) pk.onclick=async()=>{try{const r=await api('pick-folder',{method:'POST'});if(r.path)host.querySelector('[data-in=folders]').value=r.path}catch(e){alert(e.message)}};
+ $('#psave',host).onclick=async()=>{try{const r=await api('permissions',{method:'POST',body:{...p,auto_approve_reversible:$('#auto',host).checked}});$('#pres',host).className=r.applied?'ok':'warn';$('#pres',host).textContent=r.applied?'Applied.':r.warning}catch(e){$('#pres',host).className='bad';$('#pres',host).textContent=e.message}} }
+function permsRedraw(host,p,embed){ permissions(embed,p) }
+// ---------- notifications
+async function notifications(){ const [r,c,n]=await Promise.all([be('notification-rules'),be('notification-settings'),be('notification-center')]);
+ $('#main').innerHTML=`<h2>Notifications</h2><div class="card"><h3>Delivery</h3><div class="row"><input id="ns" placeholder="ntfy server (e.g. https://ntfy.sh)" value="${esc(c.ntfy.server||'')}"><input id="nt" placeholder="ntfy topic" value="${esc(c.ntfy.topic||'')}"><input id="nk" type="password" placeholder="${c.ntfy.token_set?'token stored':'ntfy token (optional)'}"></div>
+ <div class="row" style="margin-top:8px"><label style="margin:0">Quiet hours</label><input id="qs" type="time" value="${esc(c.quiet_start||'')}" style="min-width:0"><input id="qe" type="time" value="${esc(c.quiet_end||'')}" style="min-width:0"><button id="nsave">Save</button></div><p class="mu">Push uses ntfy (install the ntfy app on your phone and subscribe to the topic). Urgent alerts bypass quiet hours.</p></div>
+ <div class="card"><h3>Rules</h3><table>${r.map(x=>`<tr><td><input type="checkbox" data-id="${x.id}" ${x.enabled?'checked':''} style="min-width:0"> ${esc(x.name)}</td><td class="mu">${esc(x.event_types.join(', '))}</td><td>${esc(x.priority)} · ${esc(x.channels.join('+'))}</td></tr>`).join('')}</table></div>
+ <div class="card"><h3>Recent (${n.unread} unread)</h3>${n.notifications.slice(0,15).map(x=>`<div><b>${esc(x.title)}</b> <span class="mu">${esc(x.created_at.slice(0,16))} · ${esc(x.priority)}</span><br>${esc(x.body)}</div>`).join('')||msg('Nothing yet.')}</div>`;
+ document.querySelectorAll('[data-id]').forEach(cb=>cb.onchange=async()=>{const x=r.find(y=>y.id==cb.dataset.id);x.enabled=cb.checked;await be('notification-rules',{method:'POST',body:x})});
+ $('#nsave').onclick=async()=>{const tk=$('#nk').value;await be('notification-settings',{method:'PATCH',body:{quiet_start:$('#qs').value||null,quiet_end:$('#qe').value||null,ntfy:{server:$('#ns').value,topic:$('#nt').value,...(tk?{token:tk}:{})}}});alert('Saved')} }
+// ---------- diagnostics / settings
+async function diagnostics(){ const [lg,ck]=await Promise.all([api('logs?n=150'),api('check')]);
+ $('#main').innerHTML=`<h2>Diagnostics</h2><div class="card"><h3>System checks</h3><table>${ck.checks.map(c=>`<tr><td class="${c.status=='ok'?'ok':c.status=='fail'?'bad':c.status=='warn'?'warn':'mu'}">${c.status}</td><td>${esc(c.label)}</td><td>${esc(c.detail)}<br><span class="mu">${esc(c.fix)}</span></td></tr>`).join('')}</table></div>
+ <div class="card"><h3>Log</h3><pre>${lg.map(l=>`${l.ts} ${l.level.padEnd(7)} [${l.service}] ${esc(l.msg)}`).join('\n')}</pre><button id="bundle">Download diagnostics bundle</button> <span class="mu">Secrets are removed.</span></div>`;
+ $('#bundle').onclick=async()=>{const r=await fetch('/api/diagnostics/bundle',{headers:{'X-ONI-Request':'1'}});const u=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=u;a.download='oni-diagnostics.zip';a.click()} }
+async function settings(){ await refresh(); const c=S.config;
+ $('#main').innerHTML=`<h2>Settings</h2><div class="card"><label><input type="checkbox" id="as" ${S.autostart?'checked':''} style="min-width:0"> Start ONI when I sign in to Windows</label><label><input type="checkbox" id="bg" ${c.run_in_background?'checked':''} style="min-width:0"> Keep running in the tray when I close this window</label>
+ <label>Backend port</label><input id="pt" type="number" value="${c.port}"><label>Update manifest URL (HTTPS)</label><input id="uu" value="${esc(c.update_url)}" style="min-width:420px"><div class="row" style="margin-top:10px"><button id="ss">Save</button><button class="sec" id="uc">Check for updates</button><button class="dng" id="qt">Exit ONI</button></div><p id="sr"></p>
+ <p class="mu">Secrets are stored in: <b>${esc(S.secret_backend)}</b> · Version ${esc(S.version)}</p></div>`;
+ $('#ss').onclick=async()=>{try{const r=await api('settings',{method:'POST',body:{autostart:$('#as').checked,run_in_background:$('#bg').checked,update_url:$('#uu').value,port:+$('#pt').value}});$('#sr').className='ok';$('#sr').textContent='Saved.'+(r.restart_needed?' Restart services to use the new port.':'')}catch(e){$('#sr').className='bad';$('#sr').textContent=e.message}};
+ $('#uc').onclick=async()=>{try{const r=await api('update/check',{method:'POST'});if(!r.configured){alert('Set an update manifest URL first.');return}
+   if(r.available&&confirm(`Version ${r.latest} is available. Download, verify and install now? ONI will close.`)){await api('update/install',{method:'POST'})}else if(!r.available)alert('You are up to date.')}catch(e){alert(e.message)}};
+ $('#qt').onclick=async()=>{if(confirm('Stop ONI and exit?')){await api('quit',{method:'POST'});document.body.innerHTML='<main><h2>ONI has exited.</h2></main>'}} }
+async function chat(){
+ $('#main').innerHTML=`<h2>Chat</h2><div class="chatgrid"><div class="card"><div class="row" style="justify-content:space-between"><h3>Conversations</h3><button id="cnew" class="sec">New</button></div><div id="convs" class="convs">${msg('Loading…')}</div></div><div class="card"><div id="thread" class="thread"></div><div class="composer"><textarea id="cin" rows="3" placeholder="Ask ONI anything…"></textarea><div><label style="margin:0"><input id="csens" type="checkbox" style="min-width:0"> Sensitive</label><button id="csend">Send</button></div></div><p id="cerr" class="bad"></p></div></div>`;
+ $('#csend').onclick=chatSend; $('#cnew').onclick=chatNew;
+ $('#cin').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();chatSend()}};
+ await chatConvs();
+ if(CHAT.id) await chatOpen(CHAT.id); else {CHAT.msgs=[];chatRender()}
+}
+async function chatConvs(){
+ try{CHAT.convs=await be('agent/conversations')}catch(e){CHAT.convs=[]}
+ const el=$('#convs'); if(!el) return;
+ el.innerHTML=CHAT.convs.length?CHAT.convs.map(c=>`<div class="conv ${CHAT.id==c.id?'on':''}" data-cid="${esc(c.id)}"><div><b>${esc(c.title||'Untitled')}</b></div><div class="mu">${c.message_count} message${c.message_count==1?'':'s'}${c.sensitive?' · sensitive':''}</div><div class="mu">${esc((c.updated_at||'').slice(0,16).replace('T',' '))}</div></div>`).join(''):msg('No conversations yet.');
+ el.querySelectorAll('[data-cid]').forEach(x=>x.onclick=()=>chatOpen(x.dataset.cid));
+}
+async function chatOpen(id){
+ if(CHAT.busy) return;
+ try{const c=await be('agent/conversations/'+id); CHAT.id=id; CHAT.msgs=c.messages||[]; chatRender(); chatConvs()}catch(e){$('#cerr').textContent=e.message}
+}
+function chatNew(){ if(CHAT.busy) return; CHAT.id=null;CHAT.msgs=[];chatRender();chatConvs();const i=$('#cin');if(i)i.focus() }
+function chatRender(){
+ const t=$('#thread'); if(!t) return;
+ if(!CHAT.msgs.length){t.innerHTML='<div class="mu" style="margin:auto;text-align:center;max-width:420px"><h3 style="color:var(--cy)">Talk to ONI</h3><p>Ask a question, plan work, or tell ONI what you need. Conversations are saved on this PC.</p><p>For a multi-step outcome, use Goals.</p></div>';return}
+ t.innerHTML=CHAT.msgs.map(m=>`<div class="bubble ${m.role==='user'?'user':'assistant'}">${m.streaming&&!m.content?'<span class="mu">thinking…</span>':esc(m.content)}${m.meta?`<div class="meta">${esc([m.meta.intent,m.meta.data&&m.meta.data.provider,m.meta.data&&m.meta.data.degraded?'offline':''].filter(Boolean).join(' · '))}</div>`:''}</div>`).join('');
+ t.scrollTop=t.scrollHeight;
+}
+async function chatSend(){
+ if(CHAT.busy) return; const ta=$('#cin'), text=ta.value.trim(); if(!text) return;
+ const sensitive=$('#csens').checked; ta.value=''; $('#cerr').textContent=''; CHAT.busy=true;
+ CHAT.msgs.push({role:'user',content:text}); const pending={role:'assistant',content:'',streaming:true}; CHAT.msgs.push(pending); chatRender();
+ let failure=null, done=null;
+ try{
+  await chatStream({message:text,conversation_id:CHAT.id,sensitive},ev=>{
+   if(ev.type==='chunk'){pending.content+=ev.text||'';chatRender()}
+   else if(ev.type==='done'){done=ev}
+   else if(ev.type==='error'){failure=ev.message||'chat failed'}
+  });
+  if(failure) throw new Error(failure);
+  if(!done) throw new Error('chat ended without a reply');
+  pending.content=done.reply||pending.content; pending.meta=done; CHAT.id=done.conversation_id;
+ }catch(e){
+  try{const r=await be('agent/chat',{method:'POST',body:{message:text,conversation_id:CHAT.id,sensitive}});pending.content=r.reply;pending.meta=r;CHAT.id=r.conversation_id}
+  catch(e2){pending.content='I could not answer: '+e2.message;pending.meta={intent:'error'}}
+ }
+ pending.streaming=false; CHAT.busy=false; chatRender(); await chatConvs();
+}
+async function chatStream(body,onEvent){
+ const r=await fetch('/api/backend/agent/chat/stream',{method:'POST',headers:{'X-ONI-Request':'1','Content-Type':'application/json'},body:JSON.stringify(body)});
+ if(!r.ok){const t=await r.text();let m=t;try{const j=JSON.parse(t);m=j.detail||(j.error&&j.error.message)||t}catch{}throw new Error(m)}
+ const reader=r.body.getReader(), dec=new TextDecoder(); let buf='';
+ while(true){const {done,value}=await reader.read(); if(done)break; buf+=dec.decode(value,{stream:true});
+  let i; while((i=buf.indexOf('\n\n'))>=0){const block=buf.slice(0,i);buf=buf.slice(i+2);const line=block.split('\n').find(x=>x.startsWith('data:'));if(line){const data=line.slice(5).trim();if(data)onEvent(JSON.parse(data))}}}
+}
+function goalActive(g){return !['completed','failed','cancelled'].includes(g.status)}
+function goalBadge(g){return `<span class="badge">${esc(String(g.status||'').replace(/_/g,' '))}</span>`}
+async function goals(){
+ $('#main').innerHTML=`<h2>Goals</h2><div class="card"><h3>New goal</h3><p class="mu">Describe the outcome in plain language. ONI will plan it, ask before risky actions, and show progress.</p><textarea id="gtext" rows="3" placeholder="e.g. Review the files in my project folder and write a short summary"></textarea><div class="row" style="margin-top:8px"><select id="gprio"><option value="3">Normal priority</option><option value="5">High priority</option><option value="1">Low priority</option></select><select id="gdev"><option value="">Any connected desktop</option></select><button id="gcreate">Start goal</button><span id="gres"></span></div></div><div class="card"><div class="row" style="justify-content:space-between"><h3>Goals</h3><button id="gref" class="sec">Refresh</button></div><div id="glist">${msg('Loading…')}</div></div><div id="gdetail"></div>`;
+ try{const ds=await be('devices');GOALS.devices=ds.filter(d=>!d.revoked);$('#gdev').innerHTML='<option value="">Any connected desktop</option>'+GOALS.devices.map(d=>`<option value="${esc(d.id)}">${esc(d.name)}${d.connected?' (connected)':''}</option>`).join('')}catch(e){}
+ $('#gcreate').onclick=goalCreate; $('#gref').onclick=()=>goalsLoad();
+ await goalsLoad();
+ clearInterval(GOALS.timer); GOALS.timer=setInterval(()=>{if(page==='goals')goalsLoad(true)},2000);
+}
+async function goalCreate(){
+ const text=$('#gtext').value.trim(); if(!text)return; const r=$('#gres');r.className='mu';r.textContent='Starting…';
+ try{const g=await be('goals',{method:'POST',body:{text,priority:+$('#gprio').value,device_id:$('#gdev').value||null}});$('#gtext').value='';GOALS.sel=g.id;GOALS.dsig='';r.className='ok';r.textContent='Goal started.';await goalsLoad()}
+ catch(e){r.className='bad';r.textContent=e.message}
+}
+async function goalsLoad(quiet=false){
+ try{const items=await be('goals');const sig=JSON.stringify(items);if(sig!==GOALS.sig){GOALS.sig=sig;GOALS.items=items;goalsList()} if(GOALS.sel&&!items.some(x=>x.id===GOALS.sel)){GOALS.sel=null;GOALS.dsig='';const d=$('#gdetail');if(d)d.innerHTML=''} if(GOALS.sel) await goalDetail(GOALS.sel,true)}
+ catch(e){if(!quiet){const el=$('#glist');if(el)el.innerHTML=msg(e.message,'bad')}}
+}
+function goalsList(){
+ const el=$('#glist'); if(!el)return; const items=GOALS.items;
+ el.innerHTML=items.length?items.map(g=>`<div class="goal ${esc(g.status)}"><div class="row" style="justify-content:space-between"><b>${esc(g.text)}</b>${goalBadge(g)}</div><div class="mu">${g.progress||0}% complete${g.current?' · current step '+esc(g.current):''}</div><div class="progress"><i style="width:${Math.max(0,Math.min(100,g.progress||0))}%"></i></div><div class="row"><button class="sec" data-open="${esc(g.id)}">Details</button>${goalActive(g)?`<button class="dng" data-cancel="${esc(g.id)}">Cancel</button>`:''}${['interrupted','paused','sleeping'].includes(g.status)?`<button class="sec" data-resume="${esc(g.id)}">Resume</button>`:''}</div></div>`).join(''):msg('No goals yet. Describe an outcome above to start one.');
+ el.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>goalDetail(b.dataset.open));
+ el.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=async()=>{if(!confirm('Cancel this goal?'))return;try{await be('goals/'+b.dataset.cancel+'/cancel',{method:'POST'});await goalsLoad()}catch(e){alert(e.message)}});
+ el.querySelectorAll('[data-resume]').forEach(b=>b.onclick=async()=>{try{await be('goals/'+b.dataset.resume+'/resume',{method:'POST'});await goalsLoad()}catch(e){alert(e.message)}});
+}
+async function goalDetail(id,quiet=false){
+ const changed=GOALS.sel!==id; GOALS.sel=id; if(changed)GOALS.dsig='';
+ try{const g=await be('goals/'+id);const sig=JSON.stringify(g);if(sig===GOALS.dsig&&quiet)return;GOALS.dsig=sig;goalRender(g)}catch(e){if(!quiet){const el=$('#gdetail');if(el)el.innerHTML=msg(e.message,'bad')}}
+}
+function goalRender(g){
+ const el=$('#gdetail'); if(!el)return;
+ const plan=(g.plan||[]).map(s=>`<li><b>${esc(s.title)}</b> ${goalBadge(s)}<br><span class="mu">${esc(s.objective)}</span>${s.summary?`<br><span class="ok">${esc(s.summary)}</span>`:''}</li>`).join('');
+ const trace=(g.trace||[]).slice(-12).map(t=>`<div class="mu">${esc(t.at||'')} · ${esc(t.tool||'')} · ${esc(t.state||'')}${t.preview?' · '+esc(t.preview):''}</div>`).join('');
+ const log=(g.log||[]).slice(-15).map(x=>`<div class="mu">${esc((x.at||'').slice(0,19).replace('T',' '))} · ${esc(x.msg)}</div>`).join('');
+ const answer=g.status==='waiting_human'?`<div class="card"><h3>ONI needs an answer</h3><p>${esc(g.question||'')}</p><div class="row"><textarea id="gans" rows="2" style="flex:1"></textarea><button id="ganswer">Answer</button></div></div>`:'';
+ const approval=g.status==='waiting_approval'&&g.pending?`<div class="card"><h3>Approval needed</h3><p>ONI wants to run <b>${esc(g.pending.tool)}</b>.</p><div class="row"><button id="gapprove">Approve</button><button class="dng" id="greject">Reject</button></div></div>`:'';
+ el.innerHTML=`<div class="card"><div class="row" style="justify-content:space-between"><h3>Goal details</h3><button class="sec" id="gclose">Close</button></div><p><b>${esc(g.text)}</b></p><div class="mu">${goalBadge(g)} · ${g.progress||0}%${g.error?' · '+esc(g.error):''}</div><div class="progress"><i style="width:${Math.max(0,Math.min(100,g.progress||0))}%"></i></div>${g.result?`<h3>Result</h3><pre>${esc(g.result)}</pre>`:''}${answer}${approval}<h3>Plan</h3><ul class="plan">${plan||'<li class="mu">Planning…</li>'}</ul><h3>Current activity</h3>${trace||msg('No tool calls yet.')}<h3>Goal log</h3>${log||msg('No log entries.')}</div>`;
+ $('#gclose').onclick=()=>{GOALS.sel=null;el.innerHTML=''};
+ const ans=$('#ganswer'); if(ans) ans.onclick=async()=>{const t=$('#gans').value.trim();if(!t)return;try{await be('goals/'+g.id+'/answer',{method:'POST',body:{text:t}});GOALS.dsig='';await goalsLoad()}catch(e){alert(e.message)}};
+ const ap=$('#gapprove'); if(ap) ap.onclick=async()=>{try{await be('approvals/'+g.pending.approval_id+'/approve',{method:'POST'});GOALS.dsig='';await goalsLoad()}catch(e){alert(e.message)}};
+ const rj=$('#greject'); if(rj) rj.onclick=async()=>{try{await be('approvals/'+g.pending.approval_id+'/reject',{method:'POST'});GOALS.dsig='';await goalsLoad()}catch(e){alert(e.message)}};
+}
+async function activity(){
+ $('#main').innerHTML=`<h2>Activity</h2><div class="card"><div class="row" style="justify-content:space-between"><h3>Agent activity</h3><button id="aref" class="sec">Refresh</button></div><p class="mu">Every authorized tool call, goal transition, and execution is recorded in the audit log.</p><div id="alog">${msg('Loading…')}</div></div>`;
+ $('#aref').onclick=()=>activityLoad(); await activityLoad();
+ clearInterval(ACT.timer); ACT.timer=setInterval(()=>{if(page==='activity')activityLoad(true)},4000);
+}
+async function activityLoad(quiet=false){
+ try{const rows=await be('agent/activity?limit=200');const sig=JSON.stringify(rows);if(sig===ACT.sig&&quiet)return;ACT.sig=sig;const el=$('#alog');if(!el)return;
+  el.innerHTML=rows.length?`<table><tr><th>Time</th><th>Actor</th><th>Event</th><th>Resource</th><th>Result</th></tr>${rows.map(r=>`<tr><td class="mu">${esc((r.timestamp||'').slice(0,19).replace('T',' '))}</td><td>${esc(r.actor)}</td><td>${esc(r.event_type)}</td><td class="mu">${esc(r.resource_type||'')} ${esc((r.resource_id||'').slice(0,12))}</td><td class="${r.result==='ok'?'ok':r.result?'bad':'mu'}">${esc(r.result||'')}</td></tr>`).join('')}</table>`:msg('No activity yet.');
+ }catch(e){if(!quiet){const el=$('#alog');if(el)el.innerHTML=msg(e.message,'bad')}}
+}
+// ---------- setup wizard
+const STEPS=['System check','AI providers','Permissions','Email','Finish'];
+async function wizard(){ $('#nav').innerHTML=''; const m=$('#main'); const bar=`<div class="steps">${STEPS.map((s,i)=>`<span class="${i<=wiz?'on':''}"></span>`).join('')}</div><h2>${wiz+1}. ${STEPS[wiz]}</h2>`;
+ const next=(label='Continue')=>`<div class="row" style="margin-top:14px">${wiz>0?'<button class="sec" id="back">Back</button>':''}<button id="next" disabled>${label}</button></div>`;
+ const wire=(fn)=>{ $('#next').disabled=false; $('#next').onclick=fn; const b=$('#back'); if(b) b.onclick=()=>{wiz--;wizard()} };
+ if(wiz==0){ m.innerHTML=bar+'<p>Welcome to ONI. This takes about two minutes. Required parts are set up automatically; every AI provider and integration is optional.</p><div id="chk">checking your system…</div>'+next('Set up ONI');
+  const ck=await api('check'); $('#chk').innerHTML=`<table>${ck.checks.map(c=>`<tr><td class="${c.status=='ok'?'ok':c.status=='fail'?'bad':c.status=='warn'?'warn':'mu'}">${c.status}</td><td>${esc(c.label)}</td><td>${esc(c.detail)}<br><span class="mu">${esc(c.fix)}</span></td></tr>`).join('')}</table>${ck.blocking.length?msg('Fix the items marked "fail" and re-open ONI.','bad'):''}<p class="mu">Recommended local model for this PC: <b>${esc(ck.hardware.recommended_local_model)}</b></p>`;
+  wire(async()=>{ if(ck.blocking.length) return; $('#next').disabled=true; $('#next').textContent='Starting ONI…'; try{const r=await api('setup/initialize',{method:'POST'});if(!r.ok){$('#chk').innerHTML+=msg(r.status.services.backend.error||'Backend failed to start','bad');$('#next').disabled=false;$('#next').textContent='Retry';return}wiz=1;wizard()}catch(e){alert(e.message);$('#next').disabled=false} }) }
+ else if(wiz==1){ m.innerHTML=bar+'<p>Pick any AI providers you want. You can skip everything and add them later in Integrations; ONI works without them.</p><div id="pv">loading…</div>'+next('Continue');
+  const draw=async()=>$('#pv').replaceChildren(await providerCards(draw)); await draw(); wire(()=>{wiz=2;wizard()}) }
+ else if(wiz==2){ m.innerHTML=bar+'<div id="pm"></div>'+next('Continue'); await permissions($('#pm')); wire(()=>{wiz=3;wizard()}) }
+ else if(wiz==3){ m.innerHTML=bar+'<p>Optional: let ONI watch an inbox and alert you about important mail. Mail content stays on this PC (summaries use a local model only).</p><div id="ml"></div>'+next('Continue'); await mailPanel($('#ml')); wire(()=>{wiz=4;wizard()}) }
+ else { m.innerHTML=bar+'<p>Ready to start the desktop agent and finish setup.</p><div id="fin"></div>'+next('Finish'); wire(async()=>{ $('#next').disabled=true; $('#next').textContent='Starting…'; try{await api('setup/finish',{method:'POST'});await refresh();location.hash='dashboard'}catch(e){alert(e.message);$('#next').disabled=false} }) } }
+boot();
+</script></body></html>

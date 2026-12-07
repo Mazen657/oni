@@ -1,0 +1,22 @@
+* text=auto
+
+*.py text
+*.dart text
+*.md text
+*.json text
+*.yaml text
+*.yml text
+*.toml text
+*.ps1 text
+*.sh text
+*.iss text
+*.spec text
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.jfif binary
+*.ico binary
+*.exe binary
+*.dll binary
+*.zip binary

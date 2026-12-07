@@ -1,0 +1,22 @@
+name: windows-installer
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Unit + integration tests (including Windows-only UI Automation tests)
+        run: |
+          pip install ".[desktop,launcher,dev]"
+          python -m playwright install chromium
+          pytest -q
+      - name: Build ONI.exe and the installer
+        run: pwsh packaging/build_windows.ps1 -Version 2.0.0
+      - name: Installer smoke test (install, first launch, upgrade, uninstall)
+        run: pwsh packaging/smoke_windows.ps1 -Installer "${{ github.workspace }}\dist\ONI-Setup-2.0.0.exe"
+      - uses: actions/upload-artifact@v4
+        with: {name: ONI-Setup, path: dist/ONI-Setup-*.exe}
