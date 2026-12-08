@@ -19,9 +19,12 @@ __pycache__/
 coverage/
 htmlcov/
 build/
+build-backend/
 dist/
+dist-backend/
 .venv/
 .venv-*/
+.build-venv/
 venv/
 env/
 

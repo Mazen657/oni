@@ -42,7 +42,7 @@ window.addEventListener('hashchange',route);
 async function render(){ if(!S) await refresh(); if(!S.setup_complete){return wizard()} const f={dashboard,chat,goals,activity,integrations,permissions,notifications,diagnostics,settings}[page]||dashboard; nav(); f() }
 function msg(m,cls='mu'){return `<p class="${cls}">${esc(m)}</p>`}
 // ---------- dashboard
-async function dashboard(){ await refresh(); const st=S.status, sv=st.services;
+async function dashboard(){ await refresh(); if(page!=='dashboard') return; const st=S.status, sv=st.services;
  $('#main').innerHTML=`<h2>Dashboard</h2><div class="card"><h3>Services</h3><table>${Object.entries(sv).map(([n,s])=>`<tr><td><span class="dot ${dot(s.state)}"></span> <b>${n}</b></td><td>${s.state}${s.pid?' · pid '+s.pid:''}${s.restarts?' · restarts '+s.restarts:''}</td><td>${s.error?`<span class="bad">${esc(s.error)}</span><br><span class="mu">${esc(s.hint||'')}</span>`:''}</td></tr>`).join('')}
  <tr><td><span class="dot ${st.agent_connected?'ok':'warn'}"></span> <b>desktop agent connection</b></td><td colspan=2>${st.agent_connected?'connected':'not connected'}</td></tr></table>
  <div class="row" style="margin-top:10px"><button data-a="start">Start all</button><button class="sec" data-a="restart">Restart all</button><button class="dng" data-a="stop">Stop all</button></div></div>
@@ -118,14 +118,18 @@ async function chat(){
  $('#csend').onclick=chatSend; $('#cnew').onclick=chatNew;
  $('#cin').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();chatSend()}};
  await chatConvs();
- if(CHAT.id) await chatOpen(CHAT.id); else {CHAT.msgs=[];chatRender()}
+ if(CHAT.id) await chatOpen(CHAT.id); else if(!CHAT.busy) {CHAT.msgs=[];chatRender()}
 }
 async function chatConvs(){
  try{CHAT.convs=await be('agent/conversations')}catch(e){CHAT.convs=[]}
+ chatConvsRender();
+}
+function chatConvsRender(){
  const el=$('#convs'); if(!el) return;
  el.innerHTML=CHAT.convs.length?CHAT.convs.map(c=>`<div class="conv ${CHAT.id==c.id?'on':''}" data-cid="${esc(c.id)}"><div><b>${esc(c.title||'Untitled')}</b></div><div class="mu">${c.message_count} message${c.message_count==1?'':'s'}${c.sensitive?' · sensitive':''}</div><div class="mu">${esc((c.updated_at||'').slice(0,16).replace('T',' '))}</div></div>`).join(''):msg('No conversations yet.');
  el.querySelectorAll('[data-cid]').forEach(x=>x.onclick=()=>chatOpen(x.dataset.cid));
 }
+function chatRemember(text,sensitive){CHAT.convs=CHAT.convs||[];if(CHAT.id&&!CHAT.convs.some(c=>c.id===CHAT.id)){CHAT.convs.unshift({id:CHAT.id,title:text.slice(0,60),message_count:2,sensitive,updated_at:new Date().toISOString()});chatConvsRender()}}
 async function chatOpen(id){
  if(CHAT.busy) return;
  try{const c=await be('agent/conversations/'+id); CHAT.id=id; CHAT.msgs=c.messages||[]; chatRender(); chatConvs()}catch(e){$('#cerr').textContent=e.message}
@@ -150,12 +154,12 @@ async function chatSend(){
   });
   if(failure) throw new Error(failure);
   if(!done) throw new Error('chat ended without a reply');
-  pending.content=done.reply||pending.content; pending.meta=done; CHAT.id=done.conversation_id;
+  pending.content=done.reply||pending.content; pending.meta=done; CHAT.id=done.conversation_id; chatRemember(text,sensitive);
  }catch(e){
-  try{const r=await be('agent/chat',{method:'POST',body:{message:text,conversation_id:CHAT.id,sensitive}});pending.content=r.reply;pending.meta=r;CHAT.id=r.conversation_id}
+  try{const r=await be('agent/chat',{method:'POST',body:{message:text,conversation_id:CHAT.id,sensitive}});pending.content=r.reply;pending.meta=r;CHAT.id=r.conversation_id;chatRemember(text,sensitive)}
   catch(e2){pending.content='I could not answer: '+e2.message;pending.meta={intent:'error'}}
  }
- pending.streaming=false; CHAT.busy=false; chatRender(); await chatConvs();
+ await chatConvs(); pending.streaming=false; CHAT.busy=false; chatRender();
 }
 async function chatStream(body,onEvent){
  const r=await fetch('/api/backend/agent/chat/stream',{method:'POST',headers:{'X-ONI-Request':'1','Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -168,8 +172,8 @@ function goalActive(g){return !['completed','failed','cancelled'].includes(g.sta
 function goalBadge(g){return `<span class="badge">${esc(String(g.status||'').replace(/_/g,' '))}</span>`}
 async function goals(){
  $('#main').innerHTML=`<h2>Goals</h2><div class="card"><h3>New goal</h3><p class="mu">Describe the outcome in plain language. ONI will plan it, ask before risky actions, and show progress.</p><textarea id="gtext" rows="3" placeholder="e.g. Review the files in my project folder and write a short summary"></textarea><div class="row" style="margin-top:8px"><select id="gprio"><option value="3">Normal priority</option><option value="5">High priority</option><option value="1">Low priority</option></select><select id="gdev"><option value="">Any connected desktop</option></select><button id="gcreate">Start goal</button><span id="gres"></span></div></div><div class="card"><div class="row" style="justify-content:space-between"><h3>Goals</h3><button id="gref" class="sec">Refresh</button></div><div id="glist">${msg('Loading…')}</div></div><div id="gdetail"></div>`;
- try{const ds=await be('devices');GOALS.devices=ds.filter(d=>!d.revoked);$('#gdev').innerHTML='<option value="">Any connected desktop</option>'+GOALS.devices.map(d=>`<option value="${esc(d.id)}">${esc(d.name)}${d.connected?' (connected)':''}</option>`).join('')}catch(e){}
  $('#gcreate').onclick=goalCreate; $('#gref').onclick=()=>goalsLoad();
+ try{const ds=await be('devices');GOALS.devices=ds.filter(d=>!d.revoked);$('#gdev').innerHTML='<option value="">Any connected desktop</option>'+GOALS.devices.map(d=>`<option value="${esc(d.id)}">${esc(d.name)}${d.connected?' (connected)':''}</option>`).join('')}catch(e){}
  await goalsLoad();
  clearInterval(GOALS.timer); GOALS.timer=setInterval(()=>{if(page==='goals')goalsLoad(true)},2000);
 }

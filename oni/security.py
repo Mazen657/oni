@@ -6,19 +6,73 @@ def sha(token: str) -> str: return hashlib.sha256(token.encode()).hexdigest()
 def safe_eq(a: str, b: str) -> bool: return hmac.compare_digest(a.encode(), b.encode())
 def new_token() -> str: return secrets.token_urlsafe(32)
 
+_KEYRING_ACCOUNT = "artifacts_encryption_key"
+
+def _keyring_service(): return os.environ.get("ONI_KEYRING_SERVICE") or "ONI"
+
+def _usable_keyring():
+    if (os.environ.get("ONI_KEYRING_DISABLED") or "").strip().lower() in ("1", "true", "yes", "on"): return None
+    try:
+        import keyring
+        name = type(keyring.get_keyring()).__name__.lower()
+        if any(x in name for x in ("fail", "null", "chainer")): return None
+        return keyring
+    except Exception:
+        return None
+
+def _keyring_get(kr):
+    try:
+        value = kr.get_password(_keyring_service(), _KEYRING_ACCOUNT)
+        return value.encode() if value else None
+    except Exception:
+        return None
+
+def _keyring_set(kr, key):
+    try:
+        kr.set_password(_keyring_service(), _KEYRING_ACCOUNT, key.decode("ascii"))
+        return True
+    except Exception:
+        return False
+
 class Vault:
-    """Fernet encryption for recordings/screenshots. Key comes from ONI_ENCRYPTION_KEY or a key file (0600)."""
-    def __init__(self, key: bytes | None = None, key_file: str | None = None):
+    """Fernet encryption for recordings/screenshots; OS keyring first on managed installs, with env/file fallback."""
+    def __init__(self, key: bytes | None = None, key_file: str | None = None, use_keyring: bool = False, keyring_backend=None):
+        self.key_source = "explicit"
         if key is None:
             env = os.environ.get("ONI_ENCRYPTION_KEY")
-            if env: key = env.encode()
-            elif key_file and os.path.exists(key_file): key = open(key_file, "rb").read().strip()
+            if env:
+                key = env.encode(); self.key_source = "environment"
             else:
-                key = Fernet.generate_key()
-                if key_file:
-                    fd = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                    with os.fdopen(fd, "wb") as f: f.write(key)
-        self.f = Fernet(key)
+                kr = keyring_backend if keyring_backend is not None else (_usable_keyring() if use_keyring else None)
+                if kr:
+                    key = _keyring_get(kr)
+                    if key: self.key_source = "keyring"
+                if key is None and key_file and os.path.exists(key_file):
+                    key = open(key_file, "rb").read().strip(); self.key_source = "key-file"
+                    if kr and _keyring_set(kr, key): self.key_source = "key-file-migrated-to-keyring"
+                if key is None:
+                    key = Fernet.generate_key()
+                    if kr and _keyring_set(kr, key): self.key_source = "keyring-generated"
+                    elif key_file:
+                        self._write_key(key_file, key); self.key_source = "key-file-generated"
+                    else: self.key_source = "ephemeral"
+        try: self.f = Fernet(key)
+        except Exception as e: raise ValueError(f"invalid Fernet key from {self.key_source}") from e
+    @staticmethod
+    def _write_key(key_file, key):
+        parent = os.path.dirname(os.path.abspath(key_file))
+        if parent: os.makedirs(parent, exist_ok=True)
+        fd = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f: f.write(key)
+        if os.name == "nt":
+            try:
+                import subprocess
+                user = os.environ.get("USERNAME")
+                if user:
+                    subprocess.run(["icacls", key_file, "/inheritance:r", "/grant:r", f"{user}:F", "SYSTEM:F", "Administrators:F"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+            except Exception:
+                pass
     def encrypt(self, data: bytes) -> bytes: return self.f.encrypt(data)
     def decrypt(self, data: bytes) -> bytes: return self.f.decrypt(data)
 

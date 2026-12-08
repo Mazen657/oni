@@ -13,7 +13,20 @@ Secrets belong in the operating-system keyring or an explicitly configured serve
 
 ## Committed Key Incident
 
-A Fernet key was previously tracked in the historical source tree at `artifacts/.key`. Treat that key as compromised. The clean repository excludes it. Any data encrypted with that key must be re-encrypted with a newly generated key before migration.
+A Fernet key was previously tracked in the historical source tree at `artifacts/.key`. Treat that key as compromised and never reuse it. Its deletion is staged in the current tree and the path is ignored. The key still exists in the current git history, including `431d58c` and `HEAD`, so that history must not be published as-is.
+
+The application now resolves the artifact encryption key in this order:
+
+1. `ONI_ENCRYPTION_KEY` for explicitly managed server deployments.
+2. The operating-system keyring, using service `ONI` (override with `ONI_KEYRING_SERVICE`) and account `artifacts_encryption_key`.
+3. A legacy key file, which is imported into the keyring on first use so existing recordings remain readable.
+4. A generated key file where no keyring is available.
+
+When the keyring is available, new keys are generated there and no key file is written. Back up the keyring entry, or configure `ONI_ENCRYPTION_KEY` in a secret manager; encrypted recordings and screenshots are unreadable without the key.
+
+An inventory of the current repository, local application data, release test homes, and backup trees found no Fernet-encrypted payloads, so no artifact re-encryption was required. The compromised key remains only as historical/backup evidence and must not be reused.
+
+Do not rewrite the historical repository in place. Build the publication history from the sanitized tree, verify the key path is absent from every reachable commit, and rotate any key that may have protected real data. History replacement requires explicit maintainer approval.
 
 ## Reporting
 

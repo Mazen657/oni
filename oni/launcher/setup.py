@@ -40,13 +40,13 @@ def hardware():
     rec = "llama3.2:1b (small, fast)" if ram < 7.5 else "llama3.2:3b or qwen2.5:3b" if ram < 15 else "an 7-8B model (e.g. llama3.1:8b) — a GPU helps" if not gpu else "7-8B or larger (GPU detected)"
     return {"ram_gb": round(ram, 1), "cpus": os.cpu_count(), "nvidia_gpu": gpu, "recommended_local_model": rec}
 
-def detect_ollama(url="http://localhost:11434"):
+def detect_ollama(url="http://127.0.0.1:11434"):
     try:
         r = httpx.get(url.rstrip("/") + "/api/tags", timeout=2); r.raise_for_status(); return {"installed": True, "running": True, "url": url, "models": [m["name"] for m in r.json().get("models", [])]}
     except Exception:
         return {"installed": bool(shutil.which("ollama")) or os.path.exists(os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama")), "running": False, "url": url, "models": []}
 
-def system_check(paths, port, ollama_url="http://localhost:11434"):
+def system_check(paths, port, ollama_url="http://127.0.0.1:11434"):
     def c(id, label, status, detail="", fix=""): return {"id": id, "label": label, "status": status, "detail": detail, "fix": fix}
     out = []
     out.append(c("os", "Operating system", "ok" if sys.platform == "win32" else "warn", platform.platform(), "" if sys.platform == "win32" else "ONI's desktop features target Windows 10/11."))

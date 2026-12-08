@@ -10,8 +10,10 @@ Environment (put in `.env` for Docker):
 |---|---|
 | `ONI_API_TOKEN` | **Required.** Admin credential, ≥16 chars. Used by the CLI/admin only; phones and PCs get their own revocable tokens. |
 | `ONI_DB` | SQLite path (default `oni.db`) |
-| `ONI_ARTIFACTS` | Encrypted recordings/screenshots + encryption key file (default `./artifacts`). Back this folder up. |
-| `ONI_ENCRYPTION_KEY` | Optional Fernet key (else a key file with 0600 permissions is generated in `ONI_ARTIFACTS`). |
+| `ONI_ARTIFACTS` | Encrypted recordings/screenshots (default `./artifacts`). Back this folder up. |
+| `ONI_ENCRYPTION_KEY` | Optional Fernet key. Highest priority; use a secret manager for server deployments. |
+| `ONI_KEYRING_SERVICE` | OS-keyring service name for the artifact key and provider secrets (default `ONI`). |
+| `ONI_KEYRING_DISABLED` | Set to `1` to force the encrypted-file fallback instead of the OS keyring. |
 | `ONI_WORKSPACE` | Server-side folder skills may touch (file.* actions). |
 | `ONI_HOST` / `ONI_PORT` | Bind address (default 127.0.0.1:8000) |
 | `ONI_LOCAL_MODEL`, `ONI_OLLAMA_URL` | Local model (default `llama3.2:1b`, small enough for 8 GB) |
@@ -55,7 +57,7 @@ python -m oni.cli backup oni-backup.zip       # consistent snapshot + encrypted 
 python -m oni.cli verify oni-backup.zip
 python -m oni.cli restore oni-backup.zip      # offline; keeps the old DB as oni.db.pre-restore; then restart
 ```
-Online restore: `POST /api/v1/backup/restore` (admin token, body = zip). Back up the encryption key (`artifacts/.key`) separately — recordings are unreadable without it.
+Online restore: `POST /api/v1/backup/restore` (admin token, body = zip). Back up the encryption key separately: the OS-keyring entry (`ONI` / `artifacts_encryption_key`) or the configured `ONI_ENCRYPTION_KEY`. Recordings are unreadable without it. Legacy `artifacts/.key` files are imported into the keyring on first use; keep a secure copy until migration is verified.
 
 ## 7. Operations
 - Scheduler jobs are persisted (scan, daily briefing at 08:00 — change with `PATCH /api/v1/settings {"briefing_time":"07:30","tz_offset_minutes":120}`).

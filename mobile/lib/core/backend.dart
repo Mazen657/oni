@@ -118,7 +118,8 @@ class LocalBackend {
   }
 
   Directory _dataDir() {
-    final base = Platform.environment['APPDATA'] ??
+    final base = Platform.environment['LOCALAPPDATA'] ??
+        Platform.environment['APPDATA'] ??
         Platform.environment['HOME'] ??
         Directory.current.path;
     return Directory(_join(base, 'ONI'));

@@ -5,6 +5,14 @@ import numpy as np
 
 def _cv(): 
     import cv2; return cv2
+
+def _tess():
+    import os, shutil, sys, pytesseract
+    if not shutil.which("tesseract") and sys.platform == "win32":
+        for p in (r"%LOCALAPPDATA%\Programs\Tesseract-OCR\tesseract.exe", r"%ProgramFiles%\Tesseract-OCR\tesseract.exe", r"%ProgramFiles(x86)%\Tesseract-OCR\tesseract.exe"):
+            p = os.path.expandvars(p)
+            if os.path.isfile(p): pytesseract.pytesseract.tesseract_cmd = p; break
+    return pytesseract
 def decode_image(b64: str):
     cv2 = _cv(); return cv2.imdecode(np.frombuffer(base64.b64decode(b64), np.uint8), cv2.IMREAD_COLOR)
 
@@ -20,7 +28,7 @@ def find_template(screen_bgr, template_bgr, threshold=0.9):
 
 def ocr_find_text(screen_bgr, text, lang="eng+ara"):
     """Locate text on screen via OCR; returns center of the first matching word box or None."""
-    import pytesseract
+    pytesseract = _tess()
     cv2 = _cv(); rgb = cv2.cvtColor(screen_bgr, cv2.COLOR_BGR2RGB)
     d = pytesseract.image_to_data(rgb, lang=lang, output_type=pytesseract.Output.DICT)
     want = text.strip().lower()
@@ -30,4 +38,4 @@ def ocr_find_text(screen_bgr, text, lang="eng+ara"):
     return None
 
 def ocr_text(screen_bgr, lang="eng+ara"):
-    import pytesseract; cv2 = _cv(); return pytesseract.image_to_string(cv2.cvtColor(screen_bgr, cv2.COLOR_BGR2RGB), lang=lang)
+    pytesseract = _tess(); cv2 = _cv(); return pytesseract.image_to_string(cv2.cvtColor(screen_bgr, cv2.COLOR_BGR2RGB), lang=lang)

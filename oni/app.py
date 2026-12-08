@@ -57,7 +57,8 @@ def create_app(db_path=":memory:", token=None, router=None, policy=None, artifac
     if not admin_token or len(admin_token) < 16: raise RuntimeError("Set ONI_API_TOKEN to a random value of at least 16 characters (python -m oni.cli token).")
     db = Database(db_path); audit = Audit(db); settings = Repo(db, "settings")
     artifacts_dir = artifacts_dir or os.environ.get("ONI_ARTIFACTS", "artifacts"); os.makedirs(artifacts_dir, exist_ok=True)
-    vault = Vault(key_file=os.path.join(artifacts_dir, ".key") if db_path != ":memory:" else None)
+    use_keyring = db_path != ":memory:"
+    vault = Vault(key_file=os.path.join(artifacts_dir, ".key") if use_keyring else None, use_keyring=use_keyring)
     hub = Hub()
     tasks = TaskService(db, audit); planner = Planner(tasks); memory = MemoryService(db, audit)
     pol = policy or Policy(allowed_roots=[os.environ.get("ONI_WORKSPACE", "./workspace")])

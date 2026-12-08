@@ -55,9 +55,9 @@ def build_control_app(l: Launcher, on_quit=lambda: None, open_window=lambda: Non
     def state():
         return {"version": APP_VERSION, "setup_complete": l.cfg["setup_complete"], "status": l.status(), "config": {k: v for k, v in l.cfg.items()}, "autostart": l.autostart.is_enabled(), "secret_backend": l.secrets.backend}
     @app.get("/api/check")
-    def check(ollama_url: str = "http://localhost:11434"): return S.system_check(l.paths, l.cfg["port"], ollama_url)
+    def check(ollama_url: str = "http://127.0.0.1:11434"): return S.system_check(l.paths, l.cfg["port"], ollama_url)
     @app.get("/api/ollama")
-    def ollama(url: str = "http://localhost:11434"): return S.detect_ollama(url)
+    def ollama(url: str = "http://127.0.0.1:11434"): return S.detect_ollama(url)
 
     @app.post("/api/setup/initialize")
     def initialize():
